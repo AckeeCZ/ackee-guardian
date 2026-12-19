@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### core
+### datastore
+### datastore-preferences
+### jetpack
+
+## BOM [2.0.0] - 2026-12-19
 Every artifact moves to 2.0.0, because the `core` changes below are source-breaking.
 
 - 2.0.0 is binary-compatible with 1.x for code that uses the public artifacts, when all Guardian artifacts resolve
