@@ -4,7 +4,8 @@ import android.content.SharedPreferences
 import androidx.annotation.VisibleForTesting
 import io.github.ackeecz.guardian.core.internal.WeakReferenceFactory
 import kotlinx.coroutines.runBlocking
-import java.lang.ref.WeakReference
+import java.util.Collections
+import java.util.WeakHashMap
 
 private typealias PrefsListener = SharedPreferences.OnSharedPreferenceChangeListener
 private typealias EncryptedPrefsListener = EncryptedSharedPreferences.OnSharedPreferenceChangeListener
@@ -14,7 +15,12 @@ internal class EncryptedSharedPreferencesAdapter @VisibleForTesting internal con
     private val weakReferenceFactory: WeakReferenceFactory,
 ) : SharedPreferences {
 
-    private val listeners: MutableMap<PrefsListener, WeakReference<EncryptedPrefsListener>> = mutableMapOf()
+    /**
+     * Maps each registered listener to its wrapper. Keys are weak, as SharedPreferences holds listeners weakly,
+     * so a listener nobody else references can be collected. Values are strong, because the adaptee holds the
+     * wrapper only weakly too, and the wrapper must live as long as its listener does.
+     */
+    private val listeners: MutableMap<PrefsListener, EncryptedPrefsListener> = Collections.synchronizedMap(WeakHashMap())
 
     constructor(adaptee: EncryptedSharedPreferences) : this(
         adaptee = adaptee,
@@ -58,21 +64,20 @@ internal class EncryptedSharedPreferencesAdapter @VisibleForTesting internal con
     override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {
         if (listener == null) return
 
+        // The wrapper must not reference the listener strongly, or the map value would keep its own weak key alive
+        val weakListener = weakReferenceFactory.create(listener)
         val encryptedPrefsListener = EncryptedPrefsListener { _, key ->
-            listener.onSharedPreferenceChanged(this, key)
+            weakListener.get()?.onSharedPreferenceChanged(this, key)
         }
-        listeners[listener] = weakReferenceFactory.create(encryptedPrefsListener)
+        listeners[listener] = encryptedPrefsListener
         adaptee.registerOnSharedPreferenceChangeListener(encryptedPrefsListener)
     }
 
     override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {
         if (listener == null) return
 
-        listeners.remove(listener)?.let { weakEncryptedPrefsListener ->
-            val encryptedPrefsListener = weakEncryptedPrefsListener.get()
-            if (encryptedPrefsListener != null) {
-                adaptee.unregisterOnSharedPreferenceChangeListener(encryptedPrefsListener)
-            }
+        listeners.remove(listener)?.let { encryptedPrefsListener ->
+            adaptee.unregisterOnSharedPreferenceChangeListener(encryptedPrefsListener)
         }
     }
 

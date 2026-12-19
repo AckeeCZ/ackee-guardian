@@ -71,6 +71,9 @@ Every artifact moves to 2.0.0, because the `core` changes below are source-break
 - Guardian creates a missing keyset itself, encrypted with the master key, so Tink no longer generates the master
   key and never writes a keyset in cleartext. If the master key can't be used while a keyset is created, the call
   throws a `KeyStoreException` and writes no keyset.
+- A listener registered on `adaptToSharedPreferences()` no longer stops being notified after a garbage collection
+  while the app still references it. The adapter also no longer keeps a registered listener alive until it is
+  unregistered, so it holds listeners weakly, as `SharedPreferences` does.
 
 ## BOM [1.2.1] - 2025-11-15
 ### core
