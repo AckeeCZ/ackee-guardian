@@ -1,6 +1,8 @@
 package io.github.ackeecz.guardian.core.internal.junit.rule
 
 import android.security.keystore.KeyGenParameterSpec
+import io.github.ackeecz.guardian.core.internal.MasterKeyAliasCache
+import io.github.ackeecz.guardian.core.internal.clearFixture
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo
 import org.bouncycastle.cert.X509v3CertificateBuilder
@@ -34,11 +36,17 @@ import javax.crypto.SecretKey
 public class AndroidFakeKeyStoreRule : ExternalResource() {
 
     override fun before() {
+        // Robolectric keeps static state between tests, while the fake KeyStore is wiped, so a cached alias
+        // would point to a missing key. Below API 31, an uncached master key is checked again after a delay.
+        // Never drive Guardian with a test dispatcher outside runTest there, unless the master key is already
+        // cached, because nothing advances the test scheduler and the delay hangs the test.
+        MasterKeyAliasCache.clearFixture()
         AndroidKeyStoreProvider.setUp()
     }
 
     override fun after() {
         AndroidKeyStoreProvider.tearDown()
+        MasterKeyAliasCache.clearFixture()
     }
 
     /**

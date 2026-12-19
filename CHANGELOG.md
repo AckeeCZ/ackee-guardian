@@ -14,6 +14,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 #### Changed
 - On API 31+, `MasterKey.getOrCreate` throws `MasterKeyExistenceUnknownException` when the Android KeyStore lookup
   fails, instead of generating a new master key.
+- Below API 31, `MasterKey.getOrCreate` also throws `MasterKeyExistenceUnknownException` when the Android KeyStore
+  lookup throws.
+- Below API 31, when the Android KeyStore reports no master key, `MasterKey.getOrCreate` checks again after 500 ms
+  and generates a new key only if the key is still missing. This adds about 0.5 s to the first creation of a master
+  key below API 31.
+- `MasterKey.getOrCreate` remembers, per alias and for the lifetime of the process, that the master key exists, so
+  later calls don't access the Android KeyStore. Deleting the master key while the process runs is not supported and
+  needs a process restart.
 - `SynchronizedAndroidKeyStore.getKey`, `getCertificateChain`, `getCertificate`, `getCreationDate`, `getEntry`
   and `getCertificateAlias` now return nullable types and return `null` for a missing entry, as their `KeyStore`
   counterparts do, instead of throwing a `NullPointerException`. This is source-breaking, but the binary signatures
@@ -22,6 +30,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 #### Fixed
 - `MasterKey.getOrCreate` no longer generates a new master key, replacing the existing one, when the Android
   KeyStore lookup fails on API 31+. A replaced master key made every existing keyset undecryptable.
+- Below API 31, `MasterKey.getOrCreate` no longer replaces the master key when the Android KeyStore lookup fails
+  only briefly. This is best effort: a lookup error that lasts longer than 500 ms can still replace the key.
 
 ### datastore
 ### datastore-preferences

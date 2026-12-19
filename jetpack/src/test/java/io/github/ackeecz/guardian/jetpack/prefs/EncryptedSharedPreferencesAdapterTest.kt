@@ -18,6 +18,7 @@ import io.kotest.matchers.maps.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -34,7 +35,14 @@ internal class EncryptedSharedPreferencesAdapterTest : AndroidTestWithKeyStore()
     private lateinit var underTest: EncryptedSharedPreferencesAdapter
 
     @Before
-    fun setUp() = runBlocking {
+    fun setUp() {
+        // Caches the master key in runTest, where the re-check wait below API 31 passes in virtual time.
+        // The blocking adapter calls then never reach the wait, which would hang them.
+        runTest { MasterKey.getOrCreate() }
+        underTest = runBlocking { createAdapter() }
+    }
+
+    private suspend fun createAdapter(): EncryptedSharedPreferencesAdapter {
         val encryptedPrefs = EncryptedSharedPreferences.Builder(
             context = context,
             fileName = "prefs_name",
@@ -45,7 +53,7 @@ internal class EncryptedSharedPreferencesAdapterTest : AndroidTestWithKeyStore()
             .setCoroutineDispatcher(coroutineRule.testDispatcher)
             .setWeakReferenceFactory(weakReferenceFactory)
             .build()
-        underTest = EncryptedSharedPreferencesAdapter(encryptedPrefs, weakReferenceFactory)
+        return EncryptedSharedPreferencesAdapter(encryptedPrefs, weakReferenceFactory)
     }
 
     @Test
