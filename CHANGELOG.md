@@ -15,8 +15,8 @@ Every artifact moves to 2.0.0, because the `core` changes below are source-break
 - Deleting the master key or a keyset while the process runs is not supported, because Guardian may keep using
   what it cached in memory until the process restarts. A deletion and reset API is tracked in
   [#25](https://github.com/AckeeCZ/ackee-guardian/issues/25).
-- As since 1.2.1, the BOM requires Tink 1.19.0 or newer, so apps updating from an older BOM get that Tink version
-  through it.
+- The BOM has required Tink 1.19.0 or newer since 1.2.1, and 2.0.0 keeps that minimum. Apps that update from an
+  older BOM get Tink 1.19.0 or newer through it.
 
 ### core
 #### Added
@@ -48,6 +48,8 @@ Every artifact moves to 2.0.0, because the `core` changes below are source-break
 ### datastore
 #### Changed
 - A failed keyset write throws `IOException`, where 1.x threw `GeneralSecurityException`.
+- Creating or using an encrypted DataStore with the default `MasterKey.getOrCreate()` can throw
+  `MasterKeyExistenceUnknownException` when the master key lookup fails (see `core`).
 
 #### Fixed
 - Guardian creates a missing keyset itself, encrypted with the master key, so Tink no longer generates the master
@@ -57,6 +59,8 @@ Every artifact moves to 2.0.0, because the `core` changes below are source-break
 ### datastore-preferences
 #### Changed
 - A failed keyset write throws `IOException`, where 1.x threw `GeneralSecurityException`.
+- Creating or using an encrypted preferences DataStore with the default `MasterKey.getOrCreate()` can throw
+  `MasterKeyExistenceUnknownException` when the master key lookup fails (see `core`).
 
 #### Fixed
 - Guardian creates a missing keyset itself, encrypted with the master key, so Tink no longer generates the master
@@ -66,6 +70,8 @@ Every artifact moves to 2.0.0, because the `core` changes below are source-break
 ### jetpack
 #### Changed
 - A failed keyset write throws `IOException`, where 1.x threw `GeneralSecurityException`.
+- Creating `EncryptedFile` or `EncryptedSharedPreferences` with the default `MasterKey.getOrCreate()` can throw
+  `MasterKeyExistenceUnknownException` when the master key lookup fails (see `core`).
 
 #### Fixed
 - Guardian creates a missing keyset itself, encrypted with the master key, so Tink no longer generates the master
