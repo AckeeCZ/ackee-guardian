@@ -17,14 +17,13 @@ import kotlinx.coroutines.sync.withLock
 
 /**
  * Singleton object providing Tink primitives. Caches keysets in memory if specified in [KeysetConfig].
+ * A missing keyset is created by [KeysetCreator] before Tink reads it.
  */
 public object TinkPrimitiveProvider {
 
     private val cacheMutex = Mutex()
     private val keysetHandleCache = mutableMapOf<KeysetId, KeysetHandle>()
     private val appliedKeysetConfigs = mutableMapOf<KeysetId, KeysetConfig>()
-
-    private val KeysetConfig.keysetId get() = KeysetId(prefsName = prefsName, alias = alias)
 
     public suspend fun getStreamingAead(params: Params): StreamingAead {
         StreamingAeadConfig.register()
@@ -66,6 +65,7 @@ public object TinkPrimitiveProvider {
     }
 
     private suspend fun createKeysetHandle(params: Params): KeysetHandle {
+        KeysetCreator.createIfMissing(params)
         val keysetConfig = params.keysetConfig
         return AndroidKeysetManagerSynchronizedBuilder(params.keyStoreSemaphore)
             .withKeyTemplate(keysetConfig.keyTemplate)
@@ -97,7 +97,7 @@ public object TinkPrimitiveProvider {
         appliedKeysetConfigs.clear()
     }
 
-    private data class KeysetId(val prefsName: String, val alias: String)
+    internal data class KeysetId(val prefsName: String, val alias: String)
 
     public data class Params(
         val context: Context,
@@ -111,7 +111,10 @@ public object TinkPrimitiveProvider {
         val prefsName: String,
         val alias: String,
         val cacheKeyset: Boolean,
-    )
+    ) {
+
+        internal val keysetId: KeysetId get() = KeysetId(prefsName = prefsName, alias = alias)
+    }
 }
 
 public class InvalidKeysetConfigException(message: String) : Exception(message)

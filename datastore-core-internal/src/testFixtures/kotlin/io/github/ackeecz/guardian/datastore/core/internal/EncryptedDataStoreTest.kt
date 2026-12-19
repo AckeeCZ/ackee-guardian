@@ -1,6 +1,7 @@
 package io.github.ackeecz.guardian.datastore.core.internal
 
 import android.content.Context
+import android.os.Build
 import androidx.datastore.core.DataStore
 import androidx.test.core.app.ApplicationProvider
 import com.google.crypto.tink.KeysetHandle
@@ -21,6 +22,7 @@ import io.github.ackeecz.guardian.datastore.core.DataStoreKeysetConfig
 import io.kotest.assertions.throwables.shouldNotThrow
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.inspectors.forAll
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeSameInstanceAs
@@ -37,6 +39,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
+import org.robolectric.annotation.Config
 import java.io.File
 import java.io.InputStream
 import kotlin.random.Random
@@ -281,6 +284,24 @@ public abstract class EncryptedDataStoreTest<DataStoreData : Any> : AndroidTestW
         val actualData = createSut(cryptoParams = cryptoParams).data.first()
 
         actualData shouldBe expectedData
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.UPSIDE_DOWN_CAKE])
+    public fun `do not generate master key when creating keyset on API 31+`(): Unit = runTest {
+        val expectedData = createExpectedData()
+        val masterKey = MasterKey.getOrCreate()
+        val keyHistorySize = fakeKeyStoreRule.getKeyHistory(masterKey.alias).size
+        fakeKeyStoreRule.forceContainsAlias(Result.success(false))
+        val cryptoParams = createDefaultCryptoParams(getMasterKey = { masterKey })
+        val writingDataStoreScope = createDataStoreCoroutineScope()
+
+        createSut(cryptoParams = cryptoParams, coroutineScope = writingDataStoreScope).updateData { expectedData }
+
+        // A new instance decrypts the file instead of returning the in-memory data
+        writingDataStoreScope.cancel()
+        createSut(cryptoParams = cryptoParams).data.first() shouldBe expectedData
+        fakeKeyStoreRule.getKeyHistory(masterKey.alias) shouldHaveSize keyHistorySize
     }
 
     @Test

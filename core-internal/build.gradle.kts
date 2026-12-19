@@ -2,6 +2,8 @@ plugins {
     alias(libs.plugins.ackeecz.guardian.android.library)
     alias(libs.plugins.ackeecz.guardian.publishing)
     alias(libs.plugins.ackeecz.guardian.testfixtures)
+    alias(libs.plugins.ackeecz.guardian.testing)
+    alias(libs.plugins.ackeecz.guardian.testing.android)
     alias(libs.plugins.ackeecz.guardian.tink)
 }
 
@@ -21,4 +23,6 @@ dependencies {
     testFixturesImplementation(libs.kotest.runner.junit5)
     testFixturesImplementation(libs.robolectric)
     testFixturesImplementation(libs.tink.android)
+
+    testImplementation(libs.tink.android)
 }

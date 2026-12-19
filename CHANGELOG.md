@@ -34,8 +34,31 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   only briefly. This is best effort: a lookup error that lasts longer than 500 ms can still replace the key.
 
 ### datastore
+#### Changed
+- A failed keyset write throws `IOException`, where 1.x threw `GeneralSecurityException`.
+
+#### Fixed
+- Guardian creates a missing keyset itself, encrypted with the master key, so Tink no longer generates the master
+  key and never writes a keyset in cleartext. If the master key can't be used while a keyset is created, the call
+  throws a `KeyStoreException` and writes no keyset.
+
 ### datastore-preferences
+#### Changed
+- A failed keyset write throws `IOException`, where 1.x threw `GeneralSecurityException`.
+
+#### Fixed
+- Guardian creates a missing keyset itself, encrypted with the master key, so Tink no longer generates the master
+  key and never writes a keyset in cleartext. If the master key can't be used while a keyset is created, the call
+  throws a `KeyStoreException` and writes no keyset.
+
 ### jetpack
+#### Changed
+- A failed keyset write throws `IOException`, where 1.x threw `GeneralSecurityException`.
+
+#### Fixed
+- Guardian creates a missing keyset itself, encrypted with the master key, so Tink no longer generates the master
+  key and never writes a keyset in cleartext. If the master key can't be used while a keyset is created, the call
+  throws a `KeyStoreException` and writes no keyset.
 
 ## BOM [1.2.1] - 2025-11-15
 ### core

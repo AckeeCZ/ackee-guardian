@@ -1,6 +1,7 @@
 package io.github.ackeecz.guardian.jetpack
 
 import android.content.Context
+import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import com.google.crypto.tink.KeysetHandle
 import com.google.crypto.tink.RegistryConfiguration
@@ -17,6 +18,7 @@ import io.github.ackeecz.guardian.core.internal.junit.rule.CoroutineRule
 import io.kotest.assertions.throwables.shouldNotThrow
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.inspectors.forAll
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +29,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
+import org.robolectric.annotation.Config
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
@@ -247,6 +250,21 @@ internal class EncryptedFileTest : AndroidTestWithKeyStore() {
                 getMasterKey = { masterKey },
             )
         }
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.UPSIDE_DOWN_CAKE])
+    fun `do not generate master key when creating keyset on API 31+`() = runTest {
+        val masterKey = MasterKey.getOrCreate()
+        val keyHistorySize = fakeKeyStoreRule.getKeyHistory(masterKey.alias).size
+        fakeKeyStoreRule.forceContainsAlias(Result.success(false))
+        val expectedPlainText = "expected plain text"
+        val underTest = createEncryptedFileBuilder(getMasterKey = { masterKey }).build()
+
+        underTest.openFileOutput().write(expectedPlainText)
+
+        underTest.openFileInput().readText() shouldBe expectedPlainText
+        fakeKeyStoreRule.getKeyHistory(masterKey.alias) shouldHaveSize keyHistorySize
     }
 
     @Test
