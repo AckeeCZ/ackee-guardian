@@ -241,8 +241,10 @@ internal class MasterKeyTest : AndroidTestWithKeyStore() {
             val spec = MasterKey.createSafeDefaultSpecBuilder(keyAlias).build()
             (1..8).map {
                 launch(Dispatchers.Default) {
-                    // Calls stay concurrent on Dispatchers.Default threads, while the re-check wait below
-                    // API 31 passes in virtual time of the shared testScheduler.
+                    // UnconfinedTestDispatcher owns no thread and does not serialize the calls. It runs each
+                    // call right away on the Dispatchers.Default thread that entered withContext, so the
+                    // calls stay concurrent. It only makes the re-check delay below API 31 run in virtual
+                    // time of the shared testScheduler. Removing keyMutex makes this test fail with 8 keys.
                     withContext(UnconfinedTestDispatcher(testScheduler)) { getOrCreateMasterKey(spec) }
                 }
             }.joinAll()

@@ -121,7 +121,7 @@ internal class TinkPrimitiveProviderTest : AndroidTestWithKeyStore() {
     private fun KeysetHandle.getAead(): Aead = getPrimitive(RegistryConfiguration.get(), Aead::class.java)
 
     /**
-     * Runs on the project's Tink version. It covers the minimum version that the BOM enforces (1.19.0) only while
+     * Runs on the project's Tink version. It covers the minimum version that the BOM enforces only while
      * the version catalog stays on that version.
      */
     @Test
@@ -140,7 +140,7 @@ internal class TinkPrimitiveProviderTest : AndroidTestWithKeyStore() {
 
     @Test
     fun `throw KeyStoreException and write no keyset when master key is missing`() = runTest {
-        val exception = shouldThrow<KeyStoreException> { TinkPrimitiveProvider.getAead(createParams()) }
+        val exception = shouldThrow<KeyStoreException> { TinkPrimitiveProvider.getAead(createParams()) }.withoutRecoveredCopy()
 
         exception.message shouldBe "the master key $MASTER_KEY_URI exists but is unusable"
         exception.cause.shouldBeInstanceOf<InvalidKeyException>()
@@ -157,11 +157,20 @@ internal class TinkPrimitiveProviderTest : AndroidTestWithKeyStore() {
         generateMasterKey()
         fakeKeyStoreRule.forceGetKey(Result.failure(cause))
 
-        val exception = shouldThrow<KeyStoreException> { TinkPrimitiveProvider.getAead(createParams()) }
+        val exception = shouldThrow<KeyStoreException> { TinkPrimitiveProvider.getAead(createParams()) }.withoutRecoveredCopy()
 
         exception.message shouldBe "the master key $MASTER_KEY_URI exists but is unusable"
         exception.cause shouldBeSameInstanceAs cause
         prefs.contains(KEYSET_NAME).shouldBeFalse()
+    }
+
+    /**
+     * KeysetCreator throws from inside withContext. With assertions enabled, as in tests, kotlinx.coroutines
+     * stack-trace recovery rethrows a copy of the exception, with the original exception as its cause.
+     */
+    private fun KeyStoreException.withoutRecoveredCopy(): KeyStoreException {
+        val original = cause
+        return if (original is KeyStoreException && original.message == message) original else this
     }
 
     @Test

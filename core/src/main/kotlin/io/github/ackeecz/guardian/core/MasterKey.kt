@@ -181,7 +181,8 @@ public class MasterKey private constructor(public val alias: String) {
         private suspend fun keyExists(alias: String, keyStoreSemaphore: Semaphore): Boolean {
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 // On keystore2 (API 31+), getKey returns null only if the key is missing and throws for
-                // any other error, while containsAlias returns false for both.
+                // any other error, while containsAlias returns false for both. getKey is therefore the
+                // only reliable existence check here. Below API 31 this doesn't hold, see legacyKeyExists.
                 wrapExistenceCheckFailure(alias) { SynchronizedAndroidKeyStore(keyStoreSemaphore).getKey(alias, null) != null }
             } else {
                 legacyKeyExists(alias, keyStoreSemaphore)
@@ -189,8 +190,15 @@ public class MasterKey private constructor(public val alias: String) {
         }
 
         /**
-         * The legacy keystore (API 24–30) reports a lookup error as a missing key, so a missing key is
-         * looked up once more after a delay, which holds no KeyStore permit. This is best effort only.
+         * Existence check for the legacy keystore (API 24–30).
+         *
+         * Using containsAlias here is intentional, and switching to getKey, as on API 31+, would not fix
+         * anything. The legacy keystore reports a lookup error as a missing key from both methods:
+         * containsAlias returns false, and getKey returns null instead of throwing. No KeyStore method can
+         * tell a missing key from a failed lookup on these API levels.
+         *
+         * The only mitigation is to look up a missing key once more after a delay, which holds no KeyStore
+         * permit, so a short-lived KeyStore error is not taken for a missing key. This is best effort only.
          */
         private suspend fun legacyKeyExists(alias: String, keyStoreSemaphore: Semaphore): Boolean {
             suspend fun containsAlias() = wrapExistenceCheckFailure(alias) {

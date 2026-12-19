@@ -6,10 +6,12 @@ import com.google.crypto.tink.TinkProtoKeysetFormat
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
 import com.google.crypto.tink.integration.android.AndroidKeystoreKmsClient
 import com.google.crypto.tink.subtle.Hex
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.security.KeyStoreException
 import java.util.concurrent.ConcurrentHashMap
@@ -33,15 +35,19 @@ internal object KeysetCreator {
      */
     suspend fun createIfMissing(params: TinkPrimitiveProvider.Params) {
         val keysetConfig = params.keysetConfig
-        keysetLocks.getOrPut(keysetConfig.keysetId) { Mutex() }.withLock {
-            val prefs = params.context.applicationContext.getSharedPreferences(keysetConfig.prefsName, Context.MODE_PRIVATE)
-            if (prefs.contains(keysetConfig.alias)) return
+        // Loading the prefs file, generating the keyset and the blocking commit() must not run on the caller's thread,
+        // which may be the main thread.
+        withContext(Dispatchers.IO) {
+            keysetLocks.getOrPut(keysetConfig.keysetId) { Mutex() }.withLock {
+                val prefs = params.context.applicationContext.getSharedPreferences(keysetConfig.prefsName, Context.MODE_PRIVATE)
+                if (prefs.contains(keysetConfig.alias)) return@withLock
 
-            val keysetHandle = KeysetHandle.generateNew(keysetConfig.keyTemplate)
-            val encryptedKeyset = encryptWithMasterKey(keysetHandle, params.masterKeyUri, params.keyStoreSemaphore)
-            val committed = prefs.edit().putString(keysetConfig.alias, Hex.encode(encryptedKeyset)).commit()
-            if (!committed) {
-                throw IOException("Failed to write keyset ${keysetConfig.alias} to SharedPreferences ${keysetConfig.prefsName}")
+                val keysetHandle = KeysetHandle.generateNew(keysetConfig.keyTemplate)
+                val encryptedKeyset = encryptWithMasterKey(keysetHandle, params.masterKeyUri, params.keyStoreSemaphore)
+                val committed = prefs.edit().putString(keysetConfig.alias, Hex.encode(encryptedKeyset)).commit()
+                if (!committed) {
+                    throw IOException("Failed to write keyset ${keysetConfig.alias} to SharedPreferences ${keysetConfig.prefsName}")
+                }
             }
         }
     }

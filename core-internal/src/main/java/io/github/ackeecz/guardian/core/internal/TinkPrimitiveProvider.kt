@@ -65,6 +65,11 @@ public object TinkPrimitiveProvider {
     }
 
     private suspend fun createKeysetHandle(params: Params): KeysetHandle {
+        // AndroidKeysetManager must never create the keyset itself. Its create path checks the master key with
+        // KeyStore.containsAlias, which also returns false on a KeyStore error. Tink then generates a new master key
+        // under the same alias, which replaces the existing key and makes every keyset encrypted with it
+        // undecryptable. If it can't use the KeyStore, Tink also falls back to storing the new keyset in cleartext.
+        // Creating the keyset up front means the builder below always finds it and only reads it.
         KeysetCreator.createIfMissing(params)
         val keysetConfig = params.keysetConfig
         return AndroidKeysetManagerSynchronizedBuilder(params.keyStoreSemaphore)
