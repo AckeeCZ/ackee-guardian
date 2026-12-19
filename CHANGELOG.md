@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+Every artifact moves to 2.0.0, because the `core` changes below are source-breaking.
+
+- 2.0.0 is binary-compatible with 1.x for code that uses the public artifacts, when all Guardian artifacts resolve
+  to the same version. The BOM is the way to ensure this. Mixed versions, for example a 1.x `jetpack` next to a
+  2.0.0 `datastore` without the BOM, are not covered, because the internal artifacts they share may change their
+  API between releases.
+- Deleting the master key or a keyset while the process runs is not supported, because Guardian may keep using
+  what it cached in memory until the process restarts. A deletion and reset API is tracked in
+  [#25](https://github.com/AckeeCZ/ackee-guardian/issues/25).
+- As since 1.2.1, the BOM requires Tink 1.19.0 or newer, so apps updating from an older BOM get that Tink version
+  through it.
+
 ### core
 #### Added
 - `MasterKeyExistenceUnknownException`, a `KeyStoreException` that `MasterKey.getOrCreate` throws when it can't
@@ -20,8 +32,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and generates a new key only if the key is still missing. This adds about 0.5 s to the first creation of a master
   key below API 31.
 - `MasterKey.getOrCreate` remembers, per alias and for the lifetime of the process, that the master key exists, so
-  later calls don't access the Android KeyStore. Deleting the master key while the process runs is not supported and
-  needs a process restart.
+  later calls don't access the Android KeyStore. See the note above on deleting the master key while the process
+  runs.
 - `SynchronizedAndroidKeyStore.getKey`, `getCertificateChain`, `getCertificate`, `getCreationDate`, `getEntry`
   and `getCertificateAlias` now return nullable types and return `null` for a missing entry, as their `KeyStore`
   counterparts do, instead of throwing a `NullPointerException`. This is source-breaking, but the binary signatures
