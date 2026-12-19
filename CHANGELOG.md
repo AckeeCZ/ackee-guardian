@@ -7,11 +7,21 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 ### core
+#### Added
+- `MasterKeyExistenceUnknownException`, a `KeyStoreException` that `MasterKey.getOrCreate` throws when it can't
+  check whether the master key exists. No key is generated, and the app may retry the call.
+
 #### Changed
+- On API 31+, `MasterKey.getOrCreate` throws `MasterKeyExistenceUnknownException` when the Android KeyStore lookup
+  fails, instead of generating a new master key.
 - `SynchronizedAndroidKeyStore.getKey`, `getCertificateChain`, `getCertificate`, `getCreationDate`, `getEntry`
   and `getCertificateAlias` now return nullable types and return `null` for a missing entry, as their `KeyStore`
   counterparts do, instead of throwing a `NullPointerException`. This is source-breaking, but the binary signatures
   don't change. Code that catches that `NullPointerException` and isn't recompiled breaks.
+
+#### Fixed
+- `MasterKey.getOrCreate` no longer generates a new master key, replacing the existing one, when the Android
+  KeyStore lookup fails on API 31+. A replaced master key made every existing keyset undecryptable.
 
 ### datastore
 ### datastore-preferences

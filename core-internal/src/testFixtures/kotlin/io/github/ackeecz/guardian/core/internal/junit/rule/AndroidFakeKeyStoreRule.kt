@@ -25,6 +25,8 @@ import java.security.spec.AlgorithmParameterSpec
 import java.util.Collections
 import java.util.Date
 import java.util.Enumeration
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.KeyGenerator
 import javax.crypto.KeyGeneratorSpi
 import javax.crypto.SecretKey
@@ -45,6 +47,58 @@ public class AndroidFakeKeyStoreRule : ExternalResource() {
     public fun getKeyHistory(alias: String): List<KeyStore.Entry> {
         return AndroidKeyStoreProvider.getKeyHistory(alias)
     }
+
+    /**
+     * Scripts the results of the next [KeyStore.getKey] calls, one result per call. A failure makes
+     * the call throw its exception. Once the script is used up, calls fall back to [forceGetKey] if set,
+     * or to the stored keys otherwise.
+     */
+    public fun scriptGetKey(results: List<Result<Key?>>) {
+        AndroidKeyStoreProvider.faultInjection.getKey.script(results)
+    }
+
+    /**
+     * Forces the result of every [KeyStore.getKey] call that [scriptGetKey] does not cover.
+     */
+    public fun forceGetKey(result: Result<Key?>) {
+        AndroidKeyStoreProvider.faultInjection.getKey.force(result)
+    }
+
+    /**
+     * Scripts the results of the next [KeyStore.containsAlias] calls, one result per call. A failure
+     * makes the call throw its exception. Once the script is used up, calls fall back to
+     * [forceContainsAlias] if set, or to the stored keys otherwise.
+     */
+    public fun scriptContainsAlias(results: List<Result<Boolean>>) {
+        AndroidKeyStoreProvider.faultInjection.containsAlias.script(results)
+    }
+
+    /**
+     * Forces the result of every [KeyStore.containsAlias] call that [scriptContainsAlias] does not cover.
+     */
+    public fun forceContainsAlias(result: Result<Boolean>) {
+        AndroidKeyStoreProvider.faultInjection.containsAlias.force(result)
+    }
+
+    /**
+     * Returns how many times [method] was called on the fake KeyStore during this test execution
+     */
+    public fun getCallCount(method: FakeKeyStoreMethod): Int {
+        return AndroidKeyStoreProvider.faultInjection.getCallCount(method)
+    }
+}
+
+/**
+ * Fake KeyStore methods whose calls [AndroidFakeKeyStoreRule.getCallCount] counts
+ */
+public enum class FakeKeyStoreMethod {
+
+    /**
+     * Both overloads of [KeyStore.load]
+     */
+    LOAD,
+    GET_KEY,
+    CONTAINS_ALIAS,
 }
 
 private class AndroidKeyStoreProvider private constructor() : Provider(NAME, 1.0, "") {
@@ -99,13 +153,15 @@ private class AndroidKeyStoreProvider private constructor() : Provider(NAME, 1.0
 
         override fun engineAliases(): Enumeration<String> = Collections.enumeration(keyStorage.keyAliases)
 
-        override fun engineContainsAlias(alias: String?): Boolean = keyStorage.keyAliases.contains(alias)
+        override fun engineContainsAlias(alias: String?): Boolean = faultInjection.containsAlias.call {
+            keyStorage.keyAliases.contains(alias)
+        }
 
         override fun engineLoad(
             stream: InputStream?,
             password: CharArray?,
         ) {
-            wrapped.load(stream, password)
+            faultInjection.load.call { wrapped.load(stream, password) }
         }
 
         override fun engineGetCertificateChain(
@@ -126,7 +182,7 @@ private class AndroidKeyStoreProvider private constructor() : Provider(NAME, 1.0
         override fun engineGetKey(
             alias: String,
             password: CharArray?,
-        ): Key? = (keyStorage.get(alias) as? KeyStore.SecretKeyEntry)?.secretKey
+        ): Key? = faultInjection.getKey.call { (keyStorage.get(alias) as? KeyStore.SecretKeyEntry)?.secretKey }
 
         override fun engineGetEntry(
             p0: String,
@@ -142,7 +198,7 @@ private class AndroidKeyStoreProvider private constructor() : Provider(NAME, 1.0
         }
 
         override fun engineLoad(p0: KeyStore.LoadStoreParameter?) {
-            wrapped.load(p0)
+            faultInjection.load.call { wrapped.load(p0) }
         }
 
         override fun engineStore(p0: KeyStore.LoadStoreParameter?) {
@@ -233,6 +289,8 @@ private class AndroidKeyStoreProvider private constructor() : Provider(NAME, 1.0
 
         private const val NAME = "AndroidKeyStore"
         private var keyStorage = KeyStorage()
+        var faultInjection = FaultInjection()
+            private set
 
         fun setUp() {
             Security.addProvider(AndroidKeyStoreProvider())
@@ -240,6 +298,7 @@ private class AndroidKeyStoreProvider private constructor() : Provider(NAME, 1.0
 
         fun tearDown() {
             keyStorage = KeyStorage()
+            faultInjection = FaultInjection()
             Security.removeProvider(NAME)
         }
 
@@ -275,4 +334,46 @@ private class KeyStorage {
     }
 
     fun getKeyHistory(alias: String) = aliasToKeyHistoryMap[alias].orEmpty()
+}
+
+private class FaultInjection {
+
+    val load = InjectableCall<Unit>()
+    val getKey = InjectableCall<Key?>()
+    val containsAlias = InjectableCall<Boolean>()
+
+    fun getCallCount(method: FakeKeyStoreMethod): Int = when (method) {
+        FakeKeyStoreMethod.LOAD -> load.callCount
+        FakeKeyStoreMethod.GET_KEY -> getKey.callCount
+        FakeKeyStoreMethod.CONTAINS_ALIAS -> containsAlias.callCount
+    }
+}
+
+/**
+ * Counts the calls of one KeyStore method and replaces its real result with scripted or forced ones
+ */
+private class InjectableCall<T> {
+
+    private val scriptedResults = ConcurrentLinkedQueue<Result<T>>()
+
+    @Volatile
+    private var forcedResult: Result<T>? = null
+
+    private val callCounter = AtomicInteger()
+
+    val callCount: Int get() = callCounter.get()
+
+    fun script(results: List<Result<T>>) {
+        scriptedResults.addAll(results)
+    }
+
+    fun force(result: Result<T>) {
+        forcedResult = result
+    }
+
+    fun call(realCall: () -> T): T {
+        callCounter.incrementAndGet()
+        val injectedResult = scriptedResults.poll() ?: forcedResult ?: return realCall()
+        return injectedResult.getOrThrow()
+    }
 }

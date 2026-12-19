@@ -1,24 +1,36 @@
 package io.github.ackeecz.guardian.core
 
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import io.github.ackeecz.guardian.core.internal.AndroidTestWithKeyStore
 import io.github.ackeecz.guardian.core.internal.junit.rule.CoroutineRule
+import io.github.ackeecz.guardian.core.internal.junit.rule.FakeKeyStoreMethod
+import io.github.ackeecz.guardian.core.keystore.android.ANDROID_KEY_STORE_ID
 import io.github.ackeecz.guardian.core.keystore.android.AndroidKeyStoreSemaphore
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.inspectors.forAll
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.kotest.matchers.types.shouldBeSameInstanceAs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.robolectric.annotation.Config
 import java.security.KeyStore
+import java.security.KeyStoreException
+import java.security.UnrecoverableKeyException
+import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import kotlin.reflect.KClass
 
@@ -212,6 +224,10 @@ internal class MasterKeyTest : AndroidTestWithKeyStore() {
 
     @Test
     fun `synchronize key generation`() = runTest {
+        assertSynchronizedKeyGeneration()
+    }
+
+    private suspend fun TestScope.assertSynchronizedKeyGeneration() {
         repeat(100) { keyAliasIndex ->
             val keyAlias = "key_alias_$keyAliasIndex"
             val spec = MasterKey.createSafeDefaultSpecBuilder(keyAlias).build()
@@ -229,5 +245,70 @@ internal class MasterKeyTest : AndroidTestWithKeyStore() {
         val actual = getOrCreateMasterKey(MasterKey.createSafeDefaultSpecBuilder(expectedKeyAlias).build())
 
         actual.alias shouldBe expectedKeyAlias
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.UPSIDE_DOWN_CAKE])
+    fun `use fake KeyStore provider on API 31+`() = runTest {
+        loadAndroidKeyStore().containsAlias(DEFAULT_MASTER_KEY_ALIAS)
+
+        fakeKeyStoreRule.getCallCount(FakeKeyStoreMethod.CONTAINS_ALIAS) shouldBe 1
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.UPSIDE_DOWN_CAKE])
+    fun `throw existence unknown exception and keep existing key when getKey fails on API 31+`() = runTest {
+        generateKeyInFakeKeyStore()
+        val cause = UnrecoverableKeyException("injected")
+        fakeKeyStoreRule.scriptGetKey(listOf(Result.failure(cause)))
+
+        val exception = shouldThrow<MasterKeyExistenceUnknownException> { getOrCreateMasterKey() }
+
+        exception.shouldBeInstanceOf<KeyStoreException>()
+        exception.cause shouldBeSameInstanceAs cause
+        fakeKeyStoreRule.getKeyHistory(DEFAULT_MASTER_KEY_ALIAS) shouldHaveSize 1
+    }
+
+    private fun generateKeyInFakeKeyStore() {
+        KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEY_STORE_ID)
+            .apply { init(MasterKey.createSafeDefaultSpecBuilder().build()) }
+            .generateKey()
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.UPSIDE_DOWN_CAKE])
+    fun `rethrow cancellation without generating key when getKey is cancelled on API 31+`() = runTest {
+        val cancellation = CancellationException("injected")
+        fakeKeyStoreRule.scriptGetKey(listOf(Result.failure(cancellation)))
+
+        val exception = shouldThrow<CancellationException> { getOrCreateMasterKey() }
+
+        exception shouldBeSameInstanceAs cancellation
+        fakeKeyStoreRule.getKeyHistory(DEFAULT_MASTER_KEY_ALIAS).shouldBeEmpty()
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.UPSIDE_DOWN_CAKE])
+    fun `generate exactly one key when key is missing on API 31+`() = runTest {
+        getOrCreateMasterKey()
+
+        fakeKeyStoreRule.getKeyHistory(DEFAULT_MASTER_KEY_ALIAS) shouldHaveSize 1
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.UPSIDE_DOWN_CAKE])
+    fun `decide on key existence with getKey and not containsAlias on API 31+`() = runTest {
+        generateKeyInFakeKeyStore()
+        fakeKeyStoreRule.forceContainsAlias(Result.success(false))
+
+        getOrCreateMasterKey()
+
+        fakeKeyStoreRule.getKeyHistory(DEFAULT_MASTER_KEY_ALIAS) shouldHaveSize 1
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.UPSIDE_DOWN_CAKE])
+    fun `synchronize key generation on API 31+`() = runTest {
+        assertSynchronizedKeyGeneration()
     }
 }
