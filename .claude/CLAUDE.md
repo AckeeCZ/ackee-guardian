@@ -6,7 +6,7 @@ Ackee Guardian is an Android crypto library: a Kotlin rewrite of Jetpack Securit
 
 ## Commands
 
-The JDK must not be Oracle. The fake AndroidKeyStore used in tests fails with `NoSuchProviderException: JCE cannot authenticate the provider` on Oracle JDK. Corretto (used in CI, JDK 17) and JetBrains Runtime work.
+The JDK must not be Oracle. The fake AndroidKeyStore used in tests fails with `NoSuchProviderException: JCE cannot authenticate the provider` on Oracle JDK. Corretto (used in CI, JDK 21) and JetBrains Runtime work. Use JDK 21 or newer: Robolectric needs it for SDK 36, which `AospKeyStoreSpiBehaviourTest` runs on.
 Each Gradle command **ALWAYS** must be run as a standalone command and not part of compound command, so it is properly excluded from sandbox.
 
 ```bash
