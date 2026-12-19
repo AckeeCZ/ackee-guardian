@@ -56,6 +56,16 @@ internal class SynchronizedAndroidKeyStoreTest : AndroidTestWithKeyStore() {
     }
 
     @Test
+    fun `getCertificateChain returns chain of key pair`() = runTest {
+        generateKeyPair()
+        val expected = underTest.getEntry(KEY_PAIR_ALIAS, null)
+            .shouldBeInstanceOf<KeyStore.PrivateKeyEntry>()
+            .certificateChain
+
+        underTest.getCertificateChain(KEY_PAIR_ALIAS) shouldBe expected
+    }
+
+    @Test
     fun `getCertificate returns null for missing alias`() = runTest {
         underTest.getCertificate(MISSING_ALIAS).shouldBeNull()
     }
@@ -108,6 +118,16 @@ internal class SynchronizedAndroidKeyStoreTest : AndroidTestWithKeyStore() {
         underTest.getEntry(SECRET_KEY_ALIAS, null)
             .shouldBeInstanceOf<KeyStore.SecretKeyEntry>()
             .secretKey shouldBe expected
+    }
+
+    @Test
+    fun `getCertificateAlias returns alias of known certificate`() = runTest {
+        generateKeyPair()
+        val certificate = underTest.getEntry(KEY_PAIR_ALIAS, null)
+            .shouldBeInstanceOf<KeyStore.PrivateKeyEntry>()
+            .certificate
+
+        underTest.getCertificateAlias(certificate) shouldBe KEY_PAIR_ALIAS
     }
 
     @Test

@@ -47,7 +47,6 @@ internal class AospKeyStoreSpiBehaviourTest {
 
             val containsAlias = keyStore.containsAlias(ALIAS)
             val getKey = runCatching { keyStore.getKey(ALIAS, null) }
-            report("ServiceSpecificException($name=$code)", containsAlias, getKey)
 
             withClue(name) {
                 containsAlias shouldBe false
@@ -69,7 +68,6 @@ internal class AospKeyStoreSpiBehaviourTest {
         val containsAlias = keyStore.containsAlias(ALIAS)
         val callsForContainsAlias = calls
         val getKey = runCatching { keyStore.getKey(ALIAS, null) }
-        report("DeadObjectException (binder calls per check: $callsForContainsAlias)", containsAlias, getKey)
 
         containsAlias shouldBe false
         callsForContainsAlias shouldBe 2
@@ -84,7 +82,6 @@ internal class AospKeyStoreSpiBehaviourTest {
 
         val containsAlias = keyStore.containsAlias(ALIAS)
         val getKey = runCatching { keyStore.getKey(ALIAS, null) }
-        report("ServiceSpecificException(KEY_NOT_FOUND) [control]", containsAlias, getKey)
 
         containsAlias shouldBe false
         getKey.getOrThrow().shouldBeNull()
@@ -117,7 +114,6 @@ internal class AospKeyStoreSpiBehaviourTest {
 
         val containsAlias = keyStore.containsAlias(ALIAS)
         val getKey = runCatching { keyStore.getKey(ALIAS, null) }
-        report("DeadObjectException", containsAlias, getKey)
 
         containsAlias shouldBe false
         getKey.getOrThrow().shouldBeNull()
@@ -131,7 +127,6 @@ internal class AospKeyStoreSpiBehaviourTest {
 
         val containsAlias = keyStore.containsAlias(ALIAS)
         val getKey = runCatching { keyStore.getKey(ALIAS, null) }
-        report("exist() = SYSTEM_ERROR(4)", containsAlias, getKey)
 
         containsAlias shouldBe false
         getKey.getOrThrow().shouldBeNull()
@@ -170,14 +165,6 @@ internal class AospKeyStoreSpiBehaviourTest {
     private fun realAndroidKeyStore(spiClassName: String): KeyStore {
         val spi = Class.forName(spiClassName).getDeclaredConstructor().newInstance() as KeyStoreSpi
         return object : KeyStore(spi, Security.getProviders().first(), "AndroidKeyStore") {}.apply { load(null) }
-    }
-
-    private fun report(injected: String, containsAlias: Boolean, getKey: Result<Any?>) {
-        val getKeyText = getKey.fold(
-            onSuccess = { "returns $it" },
-            onFailure = { "throws ${it::class.simpleName}(cause=${it.cause?.let { c -> c::class.simpleName + ": " + c.message }})" },
-        )
-        println("PROOF sdk=${Build.VERSION.SDK_INT} | $injected | containsAlias=$containsAlias | getKey $getKeyText")
     }
 }
 

@@ -173,8 +173,8 @@ private class AndroidKeyStoreProvider private constructor() : Provider(NAME, 1.0
         }
 
         override fun engineGetCertificateChain(
-            alias: String?,
-        ): Array<Certificate>? = wrapped.getCertificateChain(alias)
+            alias: String,
+        ): Array<Certificate>? = (keyStorage.get(alias) as? KeyStore.PrivateKeyEntry)?.certificateChain
 
         override fun engineSetCertificateEntry(
             alias: String?,
@@ -184,8 +184,10 @@ private class AndroidKeyStoreProvider private constructor() : Provider(NAME, 1.0
         }
 
         override fun engineGetCertificateAlias(
-            cert: Certificate?,
-        ): String? = wrapped.getCertificateAlias(cert)
+            cert: Certificate,
+        ): String? = keyStorage.keyAliases.firstOrNull { alias ->
+            (keyStorage.get(alias) as? KeyStore.PrivateKeyEntry)?.certificate == cert
+        }
 
         override fun engineGetKey(
             alias: String,
