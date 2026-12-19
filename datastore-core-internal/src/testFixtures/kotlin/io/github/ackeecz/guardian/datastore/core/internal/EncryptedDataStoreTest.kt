@@ -1,6 +1,7 @@
 package io.github.ackeecz.guardian.datastore.core.internal
 
 import android.content.Context
+import android.os.Build
 import androidx.datastore.core.DataStore
 import androidx.test.core.app.ApplicationProvider
 import com.google.crypto.tink.KeysetHandle
@@ -21,6 +22,7 @@ import io.github.ackeecz.guardian.datastore.core.DataStoreKeysetConfig
 import io.kotest.assertions.throwables.shouldNotThrow
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.inspectors.forAll
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeSameInstanceAs
@@ -29,14 +31,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
+import org.robolectric.annotation.Config
 import java.io.File
 import java.io.InputStream
 import kotlin.random.Random
@@ -138,6 +142,16 @@ public abstract class EncryptedDataStoreTest<DataStoreData : Any> : AndroidTestW
 
     protected fun createDataStoreCoroutineScope(): CoroutineScope {
         return CoroutineScope(coroutineRule.testDispatcher + SupervisorJob())
+    }
+
+    /**
+     * DataStore releases its file only when the Job of its scope completes, not when it is cancelled. A cancelled
+     * Job completes only after all its children finish, and DataStore's write actor may still be finishing on
+     * another thread, e.g. after keyset creation resumed it on Dispatchers.IO. A DataStore created for the same
+     * file before that throws, so wait for the Job to complete.
+     */
+    private suspend fun CoroutineScope.cancelAndJoin() {
+        coroutineContext.job.cancelAndJoin()
     }
 
     /**
@@ -276,11 +290,29 @@ public abstract class EncryptedDataStoreTest<DataStoreData : Any> : AndroidTestW
         // one instance to save data, cancel it by cancelling its CoroutineScope and then create a new
         // instance. Without cancelling the first instance (scope), creation of second instance fails
         // because there can be only one DataStore instance active per file.
-        firstDataStoreScope.cancel()
+        firstDataStoreScope.cancelAndJoin()
 
         val actualData = createSut(cryptoParams = cryptoParams).data.first()
 
         actualData shouldBe expectedData
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.UPSIDE_DOWN_CAKE])
+    public fun `do not generate master key when creating keyset on API 31+`(): Unit = runTest {
+        val expectedData = createExpectedData()
+        val masterKey = MasterKey.getOrCreate()
+        val keyHistorySize = fakeKeyStoreRule.getKeyHistory(masterKey.alias).size
+        fakeKeyStoreRule.forceContainsAlias(Result.success(false))
+        val cryptoParams = createDefaultCryptoParams(getMasterKey = { masterKey })
+        val writingDataStoreScope = createDataStoreCoroutineScope()
+
+        createSut(cryptoParams = cryptoParams, coroutineScope = writingDataStoreScope).updateData { expectedData }
+
+        // A new instance decrypts the file instead of returning the in-memory data
+        writingDataStoreScope.cancelAndJoin()
+        createSut(cryptoParams = cryptoParams).data.first() shouldBe expectedData
+        fakeKeyStoreRule.getKeyHistory(masterKey.alias) shouldHaveSize keyHistorySize
     }
 
     @Test
@@ -371,7 +403,7 @@ public abstract class EncryptedDataStoreTest<DataStoreData : Any> : AndroidTestW
                 }
                 .awaitAll()
                 // Deactivate all DataStore instances by cancelling their scopes
-                .forEach { it.value.cancel() }
+                .forEach { it.value.cancelAndJoin() }
 
             // Create new DataStores to load stored encryption key and decrypt data to validate if all
             // DataStores were encrypted with the same single key.

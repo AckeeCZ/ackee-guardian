@@ -18,9 +18,11 @@ import io.kotest.matchers.maps.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.lang.ref.Reference
 
 internal class EncryptedSharedPreferencesAdapterTest : AndroidTestWithKeyStore() {
 
@@ -34,7 +36,14 @@ internal class EncryptedSharedPreferencesAdapterTest : AndroidTestWithKeyStore()
     private lateinit var underTest: EncryptedSharedPreferencesAdapter
 
     @Before
-    fun setUp() = runBlocking {
+    fun setUp() {
+        // Caches the master key in runTest, where the re-check wait below API 31 passes in virtual time.
+        // The blocking adapter calls then never reach the wait, which would hang them.
+        runTest { MasterKey.getOrCreate() }
+        underTest = runBlocking { createAdapter() }
+    }
+
+    private suspend fun createAdapter(): EncryptedSharedPreferencesAdapter {
         val encryptedPrefs = EncryptedSharedPreferences.Builder(
             context = context,
             fileName = "prefs_name",
@@ -45,7 +54,7 @@ internal class EncryptedSharedPreferencesAdapterTest : AndroidTestWithKeyStore()
             .setCoroutineDispatcher(coroutineRule.testDispatcher)
             .setWeakReferenceFactory(weakReferenceFactory)
             .build()
-        underTest = EncryptedSharedPreferencesAdapter(encryptedPrefs, weakReferenceFactory)
+        return EncryptedSharedPreferencesAdapter(encryptedPrefs, weakReferenceFactory)
     }
 
     @Test
@@ -191,8 +200,9 @@ internal class EncryptedSharedPreferencesAdapterTest : AndroidTestWithKeyStore()
     @Test
     fun `register listener`() {
         val notifiedKeys = mutableListOf<String?>()
-        // Keeping listener in local variable to have a strong reference and avoid clearing from
-        // memory before test finish. For more info see SharedPreferences docs.
+        // The adapter holds listeners weakly, as SharedPreferences does. A local variable alone doesn't keep
+        // the listener alive, because the JIT may treat it as dead after its last use, so the
+        // reachabilityFence at the end keeps it strongly reachable until the assertion is done.
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             notifiedKeys += key
         }
@@ -202,14 +212,31 @@ internal class EncryptedSharedPreferencesAdapterTest : AndroidTestWithKeyStore()
         val expectedKey = "key"
         underTest.edit { putString(expectedKey, "") }
         notifiedKeys shouldContainExactly listOf(expectedKey)
+        Reference.reachabilityFence(listener)
+    }
+
+    @Test
+    fun `registered listener keeps working after garbage collection while it is referenced`() {
+        val notifiedKeys = mutableListOf<String?>()
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            notifiedKeys += key
+        }
+        underTest.registerOnSharedPreferenceChangeListener(listener)
+
+        repeat(3) { System.gc() }
+
+        val expectedKey = "key"
+        underTest.edit { putString(expectedKey, "") }
+        notifiedKeys shouldContainExactly listOf(expectedKey)
+        Reference.reachabilityFence(listener)
     }
 
     @Test
     fun `unregister listener`() {
         val notifiedKeys1 = mutableListOf<String?>()
         val notifiedKeys2 = mutableListOf<String?>()
-        // Keeping listeners in local variables to have a strong references and avoid clearing from
-        // memory before test finish. For more info see SharedPreferences docs.
+        // The adapter holds listeners weakly. The reachabilityFence at the end keeps listener2 strongly
+        // reachable until the assertion is done (see `register listener`).
         val listener1 = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             notifiedKeys1 += key
         }
@@ -225,6 +252,7 @@ internal class EncryptedSharedPreferencesAdapterTest : AndroidTestWithKeyStore()
         underTest.edit { putString(expectedKey, "") }
         notifiedKeys1.shouldBeEmpty()
         notifiedKeys2 shouldContainExactly listOf(expectedKey)
+        Reference.reachabilityFence(listener2)
     }
 
     @Test

@@ -299,9 +299,7 @@ public class EncryptedFile private constructor(private val fileBuilder: Builder)
         /**
          * Builds [EncryptedFile] that will be encrypted/decrypted by the generated keyset stored
          * in the shared preferences. The keyset is encrypted by the [MasterKey] provided by
-         * [getMasterKey]. However, the underlying Tink library performs an Android KeyStore check
-         * and if it shows as unreliable on the particular device, Tink does not use the
-         * [MasterKey] and saves generated keyset in plain text instead of failing the operation.
+         * [getMasterKey].
          */
         public fun build(): EncryptedFile = EncryptedFile(this)
     }

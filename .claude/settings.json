@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(cat *)",
+      "Bash(cd *)",
+      "Bash(echo *)",
+      "Bash(grep *)",
+      "Bash(ls *)",
+      "Bash(mkdir *)",
+      "Bash(pwd *)"
+    ],
+    "deny": [
+      "Bash(git push --force*)",
+      "Bash(git push * --force*)",
+      "Bash(git push --force-with-lease*)",
+      "Bash(git push * --force-with-lease*)",
+      "Bash(git branch -d*)",
+      "Bash(git branch -D*)",
+      "Bash(git branch * -d*)",
+      "Bash(git branch * -D*)",
+      "Bash(git push * --delete*)",
+      "Read(local.properties)",
+      "Edit(local.properties)"
+    ]
+  },
+  "enabledPlugins": {
+    "ack-commit@ackee-shared-marketplace": true,
+    "ack-deslop@ackee-shared-marketplace": true,
+    "ack-do-work@ackee-shared-marketplace": true,
+    "ack-grill-me@ackee-shared-marketplace": true,
+    "ack-to-plan@ackee-shared-marketplace": true,
+    "ack-to-spec@ackee-shared-marketplace": true,
+    "mob-and-detekt@ackee-mobile-ai-marketplace": true,
+    "mob-and-test@ackee-mobile-ai-marketplace": true,
+    "mob-and-update-deps@ackee-mobile-ai-marketplace": true
+  },
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "autoAllowBashIfSandboxed": false,
+    "allowUnsandboxedCommands": false,
+    "filesystem": {
+      "denyRead": [
+        "./local.properties",
+        "~/.gradle/gradle.properties",
+        "~/.android/adbkey"
+      ]
+    },
+    "excludedCommands": [
+      "./gradlew *",
+      "git *",
+      "emulator *",
+      "android *",
+      "python3 ~/.claude/plugins/cache/ackee-shared-marketplace/*",
+      "python3 ~/.claude/plugins/marketplaces/ackee-shared-marketplace/*",
+      "python3 ~/.claude/plugins/cache/ackee-mobile-ai-marketplace/*",
+      "python3 ~/.claude/plugins/marketplaces/ackee-mobile-ai-marketplace/*"
+    ]
+  },
+  "plansDirectory": "./.claude/plans",
+  "autoMemoryEnabled": false
+}

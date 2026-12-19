@@ -18,16 +18,20 @@
  */
 package io.github.ackeecz.guardian.core
 
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.annotation.VisibleForTesting
 import io.github.ackeecz.guardian.core.MasterKey.Companion.createSafeDefaultSpecBuilder
 import io.github.ackeecz.guardian.core.MasterKey.Companion.getOrCreate
+import io.github.ackeecz.guardian.core.internal.MasterKeyAliasCache
 import io.github.ackeecz.guardian.core.keystore.android.AndroidKeyStoreSemaphore
 import io.github.ackeecz.guardian.core.keystore.android.SynchronizedAndroidKeyGenerator
 import io.github.ackeecz.guardian.core.keystore.android.SynchronizedAndroidKeyStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -70,6 +74,7 @@ public class MasterKey private constructor(public val alias: String) {
         private const val MASTER_KEY_ALIAS = "_androidx_security_master_key_"
         private const val KEY_SIZE = 256
         private const val KEYSTORE_URI_SCHEME: String = "android-keystore://"
+        private const val KEY_RECHECK_DELAY_MILLIS = 500L
 
         private val provider = Provider(defaultDispatcher = Dispatchers.Default)
 
@@ -98,9 +103,28 @@ public class MasterKey private constructor(public val alias: String) {
          * Gets the [MasterKey]. If it does not exist yet, it is created with the provided
          * [keyGenParameterSpec].
          *
+         * On API 31+, a new key is generated only if the Android [KeyStore] reports that no key with the
+         * alias exists. If the KeyStore lookup fails, no key is generated and
+         * [MasterKeyExistenceUnknownException] is thrown, so an existing key is never replaced because
+         * of a failed lookup.
+         *
+         * Below API 31, the Android [KeyStore] reports most lookup errors as a missing key, so the check
+         * is best effort. If the KeyStore reports no key, it is asked again after 500 ms, and a new key
+         * is generated only if the second lookup reports no key either. This adds about 0.5 s to the
+         * first creation of a key. A lookup error that lasts longer than this wait can still replace an
+         * existing key. A lookup that throws results in [MasterKeyExistenceUnknownException], as on API
+         * 31+.
+         *
+         * A successful check is cached per alias for the lifetime of the process, so later calls for
+         * the same alias don't access the Android [KeyStore]. Deleting the master key from the KeyStore
+         * while the process runs is therefore not supported, and needs a process restart.
+         *
          * Android [KeyStore] operations are synchronized using [keyStoreSemaphore]. It is recommended
          * to use a default [AndroidKeyStoreSemaphore], if you really don't need to provide a custom
          * [Semaphore].
+         *
+         * @throws MasterKeyExistenceUnknownException if the check whether the key exists fails. No key
+         * was generated, and the app may retry the call.
          */
         @JvmOverloads
         public suspend fun getOrCreate(
@@ -142,16 +166,60 @@ public class MasterKey private constructor(public val alias: String) {
         }
 
         private suspend fun generateKeyIfNeeded(spec: KeyGenParameterSpec, keyStoreSemaphore: Semaphore) {
-            val keyStore = SynchronizedAndroidKeyStore(keyStoreSemaphore)
-
-            suspend fun keyDoesNotExist() = !keyStore.containsAlias(spec.keystoreAlias)
-
-            if (keyDoesNotExist()) {
-                keyMutex.withLock {
-                    if (keyDoesNotExist()) {
+            val alias = spec.keystoreAlias
+            if (alias in MasterKeyAliasCache) return
+            keyMutex.withLock {
+                if (alias !in MasterKeyAliasCache) {
+                    if (!keyExists(alias, keyStoreSemaphore)) {
                         generateKey(spec, keyStoreSemaphore)
                     }
+                    MasterKeyAliasCache.add(alias)
                 }
+            }
+        }
+
+        private suspend fun keyExists(alias: String, keyStoreSemaphore: Semaphore): Boolean {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                // On keystore2 (API 31+), getKey returns null only if the key is missing and throws for
+                // any other error, while containsAlias returns false for both. getKey is therefore the
+                // only reliable existence check here. Below API 31 this doesn't hold, see legacyKeyExists.
+                wrapExistenceCheckFailure(alias) { SynchronizedAndroidKeyStore(keyStoreSemaphore).getKey(alias, null) != null }
+            } else {
+                legacyKeyExists(alias, keyStoreSemaphore)
+            }
+        }
+
+        /**
+         * Existence check for the legacy keystore (API 24–30).
+         *
+         * Using containsAlias here is intentional, and switching to getKey, as on API 31+, would not fix
+         * anything. The legacy keystore reports a lookup error as a missing key from both methods:
+         * containsAlias returns false, and getKey returns null instead of throwing. No KeyStore method can
+         * tell a missing key from a failed lookup on these API levels.
+         *
+         * The only mitigation is to look up a missing key once more after a delay, which holds no KeyStore
+         * permit, so a short-lived KeyStore error is not taken for a missing key. This is best effort only.
+         */
+        private suspend fun legacyKeyExists(alias: String, keyStoreSemaphore: Semaphore): Boolean {
+            suspend fun containsAlias() = wrapExistenceCheckFailure(alias) {
+                SynchronizedAndroidKeyStore(keyStoreSemaphore).containsAlias(alias)
+            }
+
+            if (containsAlias()) return true
+            delay(KEY_RECHECK_DELAY_MILLIS)
+            return containsAlias()
+        }
+
+        private inline fun wrapExistenceCheckFailure(alias: String, lookUp: () -> Boolean): Boolean {
+            return try {
+                lookUp()
+            } catch (cancellationException: CancellationException) {
+                throw cancellationException
+            } catch (exception: Exception) {
+                throw MasterKeyExistenceUnknownException(
+                    message = "Failed to check whether the master key $alias exists",
+                    cause = exception,
+                )
             }
         }
 

@@ -40,7 +40,7 @@ internal class AndroidFakeKeyStoreRule : ExternalResource() {
     }
 
     /**
-     * Returns all key generations for the [alias] during this test execution
+     * Returns all key generations for the [alias] since the start of the test JVM
      */
     fun getKeyHistory(alias: String): List<KeyStore.Entry> {
         return AndroidKeyStoreProvider.getKeyHistory(alias)
@@ -230,14 +230,16 @@ private class AndroidKeyStoreProvider private constructor() : Provider(NAME, 1.0
     companion object {
 
         private const val NAME = "AndroidKeyStore"
-        private var keyStorage = KeyStorage()
+
+        // Keys live for the whole JVM, as on a real device, because the published MasterKey caches the
+        // aliases it confirmed for the lifetime of the process, and this rule can't reset that cache.
+        private val keyStorage = KeyStorage()
 
         fun setUp() {
             Security.addProvider(AndroidKeyStoreProvider())
         }
 
         fun tearDown() {
-            keyStorage = KeyStorage()
             Security.removeProvider(NAME)
         }
 

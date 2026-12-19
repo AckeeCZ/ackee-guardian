@@ -1,12 +1,16 @@
 package io.github.ackeecz.guardian.jetpack.prefs
 
+import android.os.Build
+import io.github.ackeecz.guardian.core.MasterKey
 import io.github.ackeecz.guardian.core.internal.WeakReferenceFactoryFake
 import io.github.ackeecz.guardian.jetpack.EncryptedSharedPreferences
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.inspectors.forAll
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
+import org.robolectric.annotation.Config
 
 internal class OtherEncryptedSharedPreferencesTest : EncryptedSharedPreferencesTest() {
 
@@ -74,6 +78,20 @@ internal class OtherEncryptedSharedPreferencesTest : EncryptedSharedPreferencesT
                 underTest.edit { remove(reservedKey) }
             }
         }
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.UPSIDE_DOWN_CAKE])
+    fun `do not generate master key when creating keysets on API 31+`() = runTest {
+        val masterKey = MasterKey.getOrCreate()
+        val keyHistorySize = fakeKeyStoreRule.getKeyHistory(masterKey.alias).size
+        fakeKeyStoreRule.forceContainsAlias(Result.success(false))
+        val underTest = createSut(getMasterKey = { masterKey })
+
+        underTest.edit { putString("key", "value") }
+
+        underTest.getString("key", null) shouldBe "value"
+        fakeKeyStoreRule.getKeyHistory(masterKey.alias) shouldHaveSize keyHistorySize
     }
 
     @Test
