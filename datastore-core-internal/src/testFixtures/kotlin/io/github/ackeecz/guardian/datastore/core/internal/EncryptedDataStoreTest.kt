@@ -31,8 +31,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -141,6 +142,16 @@ public abstract class EncryptedDataStoreTest<DataStoreData : Any> : AndroidTestW
 
     protected fun createDataStoreCoroutineScope(): CoroutineScope {
         return CoroutineScope(coroutineRule.testDispatcher + SupervisorJob())
+    }
+
+    /**
+     * DataStore releases its file only when the Job of its scope completes, not when it is cancelled. A cancelled
+     * Job completes only after all its children finish, and DataStore's write actor may still be finishing on
+     * another thread, e.g. after keyset creation resumed it on Dispatchers.IO. A DataStore created for the same
+     * file before that throws, so wait for the Job to complete.
+     */
+    private suspend fun CoroutineScope.cancelAndJoin() {
+        coroutineContext.job.cancelAndJoin()
     }
 
     /**
@@ -279,7 +290,7 @@ public abstract class EncryptedDataStoreTest<DataStoreData : Any> : AndroidTestW
         // one instance to save data, cancel it by cancelling its CoroutineScope and then create a new
         // instance. Without cancelling the first instance (scope), creation of second instance fails
         // because there can be only one DataStore instance active per file.
-        firstDataStoreScope.cancel()
+        firstDataStoreScope.cancelAndJoin()
 
         val actualData = createSut(cryptoParams = cryptoParams).data.first()
 
@@ -299,7 +310,7 @@ public abstract class EncryptedDataStoreTest<DataStoreData : Any> : AndroidTestW
         createSut(cryptoParams = cryptoParams, coroutineScope = writingDataStoreScope).updateData { expectedData }
 
         // A new instance decrypts the file instead of returning the in-memory data
-        writingDataStoreScope.cancel()
+        writingDataStoreScope.cancelAndJoin()
         createSut(cryptoParams = cryptoParams).data.first() shouldBe expectedData
         fakeKeyStoreRule.getKeyHistory(masterKey.alias) shouldHaveSize keyHistorySize
     }
@@ -392,7 +403,7 @@ public abstract class EncryptedDataStoreTest<DataStoreData : Any> : AndroidTestW
                 }
                 .awaitAll()
                 // Deactivate all DataStore instances by cancelling their scopes
-                .forEach { it.value.cancel() }
+                .forEach { it.value.cancelAndJoin() }
 
             // Create new DataStores to load stored encryption key and decrypt data to validate if all
             // DataStores were encrypted with the same single key.
