@@ -12,6 +12,10 @@ import java.util.Enumeration
 /**
  * Abstraction over Android [KeyStore] that synchronizes all operations using a provided [Semaphore].
  * More info about this topic can be found in [AndroidKeyStoreSemaphore] documentation.
+ *
+ * Like their [KeyStore] counterparts, [getKey], [getCertificateChain], [getCertificate], [getCreationDate]
+ * and [getEntry] return `null` if the entry for the given alias does not exist, and [getCertificateAlias]
+ * returns `null` if no entry matches the given certificate.
  */
 public interface SynchronizedAndroidKeyStore {
 
@@ -23,22 +27,22 @@ public interface SynchronizedAndroidKeyStore {
     /**
      * See [KeyStore.getKey]
      */
-    public suspend fun getKey(alias: String, password: CharArray?): Key
+    public suspend fun getKey(alias: String, password: CharArray?): Key?
 
     /**
      * See [KeyStore.getCertificateChain]
      */
-    public suspend fun getCertificateChain(alias: String): Array<Certificate>
+    public suspend fun getCertificateChain(alias: String): Array<Certificate>?
 
     /**
      * See [KeyStore.getCertificate]
      */
-    public suspend fun getCertificate(alias: String): Certificate
+    public suspend fun getCertificate(alias: String): Certificate?
 
     /**
      * See [KeyStore.getCreationDate]
      */
-    public suspend fun getCreationDate(alias: String): Date
+    public suspend fun getCreationDate(alias: String): Date?
 
     /**
      * See [KeyStore.setKeyEntry]
@@ -93,7 +97,7 @@ public interface SynchronizedAndroidKeyStore {
     /**
      * See [KeyStore.getCertificateAlias]
      */
-    public suspend fun getCertificateAlias(cert: Certificate): String
+    public suspend fun getCertificateAlias(cert: Certificate): String?
 
     /**
      * See [KeyStore.getEntry]
@@ -101,7 +105,7 @@ public interface SynchronizedAndroidKeyStore {
     public suspend fun getEntry(
         alias: String,
         protectionParameter: KeyStore.ProtectionParameter?,
-    ): KeyStore.Entry
+    ): KeyStore.Entry?
 
     /**
      * See [KeyStore.setEntry]
@@ -142,26 +146,26 @@ private class SynchronizedAndroidKeyStoreImpl(
 
     override suspend fun getType(): String = withSynchronizedKeyStore { type }
 
-    private suspend fun <T : Any> withSynchronizedKeyStore(
+    private suspend fun <T> withSynchronizedKeyStore(
         action: suspend KeyStore.() -> T,
     ): T {
         val keyStore = keyStoreHolder.getOrCreate()
         return keyStoreSemaphore.withPermit { keyStore.action() }
     }
 
-    override suspend fun getKey(alias: String, password: CharArray?): Key {
+    override suspend fun getKey(alias: String, password: CharArray?): Key? {
         return withSynchronizedKeyStore { getKey(alias, password) }
     }
 
-    override suspend fun getCertificateChain(alias: String): Array<Certificate> {
+    override suspend fun getCertificateChain(alias: String): Array<Certificate>? {
         return withSynchronizedKeyStore { getCertificateChain(alias) }
     }
 
-    override suspend fun getCertificate(alias: String): Certificate {
+    override suspend fun getCertificate(alias: String): Certificate? {
         return withSynchronizedKeyStore { getCertificate(alias) }
     }
 
-    override suspend fun getCreationDate(alias: String): Date {
+    override suspend fun getCreationDate(alias: String): Date? {
         return withSynchronizedKeyStore { getCreationDate(alias) }
     }
 
@@ -204,14 +208,14 @@ private class SynchronizedAndroidKeyStoreImpl(
         return withSynchronizedKeyStore { isCertificateEntry(alias) }
     }
 
-    override suspend fun getCertificateAlias(cert: Certificate): String {
+    override suspend fun getCertificateAlias(cert: Certificate): String? {
         return withSynchronizedKeyStore { getCertificateAlias(cert) }
     }
 
     override suspend fun getEntry(
         alias: String,
         protectionParameter: KeyStore.ProtectionParameter?,
-    ): KeyStore.Entry {
+    ): KeyStore.Entry? {
         return withSynchronizedKeyStore { getEntry(alias, protectionParameter) }
     }
 

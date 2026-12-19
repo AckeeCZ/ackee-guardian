@@ -7,6 +7,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 ### core
+#### Changed
+- `SynchronizedAndroidKeyStore.getKey`, `getCertificateChain`, `getCertificate`, `getCreationDate`, `getEntry`
+  and `getCertificateAlias` now return nullable types and return `null` for a missing entry, as their `KeyStore`
+  counterparts do, instead of throwing a `NullPointerException`. This is source-breaking, but the binary signatures
+  don't change. Code that catches that `NullPointerException` and isn't recompiled breaks.
+
 ### datastore
 ### datastore-preferences
 ### jetpack

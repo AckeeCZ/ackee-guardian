@@ -61,9 +61,11 @@ private class AndroidKeyStoreProvider private constructor() : Provider(NAME, 1.0
 
         override fun engineIsCertificateEntry(alias: String?): Boolean = wrapped.isCertificateEntry(alias)
 
-        override fun engineGetCertificate(alias: String?): Certificate = wrapped.getCertificate(alias)
+        override fun engineGetCertificate(
+            alias: String,
+        ): Certificate? = (keyStorage.get(alias) as? KeyStore.PrivateKeyEntry)?.certificate
 
-        override fun engineGetCreationDate(alias: String?): Date = wrapped.getCreationDate(alias)
+        override fun engineGetCreationDate(alias: String): Date? = keyStorage.getCreationDate(alias)
 
         override fun engineDeleteEntry(alias: String) {
             keyStorage.remove(alias)
@@ -248,6 +250,7 @@ private class AndroidKeyStoreProvider private constructor() : Provider(NAME, 1.0
 private class KeyStorage {
 
     private val aliasToKeyMap = mutableMapOf<String, KeyStore.Entry>()
+    private val aliasToCreationDateMap = mutableMapOf<String, Date>()
 
     val keyAliases get() = aliasToKeyMap.keys
 
@@ -258,13 +261,17 @@ private class KeyStorage {
 
     fun get(alias: String) = aliasToKeyMap[alias]
 
+    fun getCreationDate(alias: String) = aliasToCreationDateMap[alias]
+
     fun set(alias: String, entry: KeyStore.Entry) {
         aliasToKeyMap[alias] = entry
+        aliasToCreationDateMap[alias] = Date()
         aliasToKeyHistoryMap[alias] = aliasToKeyHistoryMap[alias].orEmpty() + entry
     }
 
     fun remove(alias: String) {
         aliasToKeyMap.remove(alias)
+        aliasToCreationDateMap.remove(alias)
     }
 
     fun getKeyHistory(alias: String) = aliasToKeyHistoryMap[alias].orEmpty()
