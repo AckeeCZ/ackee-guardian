@@ -14,6 +14,7 @@ import com.google.crypto.tink.TinkProtoKeysetFormat
 import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
 import com.google.crypto.tink.subtle.Hex
+import io.github.ackeecz.guardian.core.internal.junit.rule.CoroutineRule
 import io.github.ackeecz.guardian.core.internal.junit.rule.FakeKeyStoreMethod
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.inspectors.forAll
@@ -26,9 +27,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.robolectric.annotation.Config
 import java.io.IOException
@@ -54,10 +57,17 @@ internal class TinkPrimitiveProviderTest : AndroidTestWithKeyStore() {
     private val prefs: SharedPreferences get() = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val keyStoreSemaphore = Semaphore(permits = 1)
 
+    // UnconfinedTestDispatcher runs keyset creation on the calling thread, so concurrent calls from
+    // Dispatchers.Default stay concurrent. StandardTestDispatcher would run them one by one on the test thread
+    // and hide a missing lock in KeysetCreator.
+    @get:Rule
+    val coroutineRule: CoroutineRule = CoroutineRule(UnconfinedTestDispatcher())
+
     @Before
     fun setUp() {
         AeadConfig.register()
         ShadowSharedPreferencesEditor.reset()
+        TinkPrimitiveProvider.keysetCreator = KeysetCreator(ioDispatcher = coroutineRule.testDispatcher)
     }
 
     @After
@@ -140,7 +150,7 @@ internal class TinkPrimitiveProviderTest : AndroidTestWithKeyStore() {
 
     @Test
     fun `throw KeyStoreException and write no keyset when master key is missing`() = runTest {
-        val exception = shouldThrow<KeyStoreException> { TinkPrimitiveProvider.getAead(createParams()) }.withoutRecoveredCopy()
+        val exception = shouldThrow<KeyStoreException> { TinkPrimitiveProvider.getAead(createParams()) }
 
         exception.message shouldBe "the master key $MASTER_KEY_URI exists but is unusable"
         exception.cause.shouldBeInstanceOf<InvalidKeyException>()
@@ -157,20 +167,11 @@ internal class TinkPrimitiveProviderTest : AndroidTestWithKeyStore() {
         generateMasterKey()
         fakeKeyStoreRule.forceGetKey(Result.failure(cause))
 
-        val exception = shouldThrow<KeyStoreException> { TinkPrimitiveProvider.getAead(createParams()) }.withoutRecoveredCopy()
+        val exception = shouldThrow<KeyStoreException> { TinkPrimitiveProvider.getAead(createParams()) }
 
         exception.message shouldBe "the master key $MASTER_KEY_URI exists but is unusable"
         exception.cause shouldBeSameInstanceAs cause
         prefs.contains(KEYSET_NAME).shouldBeFalse()
-    }
-
-    /**
-     * KeysetCreator throws from inside withContext. With assertions enabled, as in tests, kotlinx.coroutines
-     * stack-trace recovery rethrows a copy of the exception, with the original exception as its cause.
-     */
-    private fun KeyStoreException.withoutRecoveredCopy(): KeyStoreException {
-        val original = cause
-        return if (original is KeyStoreException && original.message == message) original else this
     }
 
     @Test

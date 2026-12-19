@@ -6,7 +6,7 @@ import com.google.crypto.tink.TinkProtoKeysetFormat
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
 import com.google.crypto.tink.integration.android.AndroidKeystoreKmsClient
 import com.google.crypto.tink.subtle.Hex
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -21,8 +21,10 @@ import java.util.concurrent.ConcurrentHashMap
  * reads. Tink then only reads keysets and never runs its own create path, which checks the master key with
  * `KeyStore.containsAlias`, can generate a new master key, and falls back to a cleartext keyset when it can't
  * use the Android KeyStore.
+ *
+ * The locks are per instance, so all callers must share one instance. [TinkPrimitiveProvider] holds it.
  */
-internal object KeysetCreator {
+internal class KeysetCreator(private val ioDispatcher: CoroutineDispatcher) {
 
     private val keysetLocks = ConcurrentHashMap<TinkPrimitiveProvider.KeysetId, Mutex>()
 
@@ -37,7 +39,7 @@ internal object KeysetCreator {
         val keysetConfig = params.keysetConfig
         // Loading the prefs file, generating the keyset and the blocking commit() must not run on the caller's thread,
         // which may be the main thread.
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             keysetLocks.getOrPut(keysetConfig.keysetId) { Mutex() }.withLock {
                 val prefs = params.context.applicationContext.getSharedPreferences(keysetConfig.prefsName, Context.MODE_PRIVATE)
                 if (prefs.contains(keysetConfig.alias)) return@withLock

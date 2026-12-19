@@ -11,6 +11,7 @@ import com.google.crypto.tink.StreamingAead
 import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.daead.DeterministicAeadConfig
 import com.google.crypto.tink.streamingaead.StreamingAeadConfig
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -24,6 +25,9 @@ public object TinkPrimitiveProvider {
     private val cacheMutex = Mutex()
     private val keysetHandleCache = mutableMapOf<KeysetId, KeysetHandle>()
     private val appliedKeysetConfigs = mutableMapOf<KeysetId, KeysetConfig>()
+
+    @VisibleForTesting
+    internal var keysetCreator: KeysetCreator = createDefaultKeysetCreator()
 
     public suspend fun getStreamingAead(params: Params): StreamingAead {
         StreamingAeadConfig.register()
@@ -70,7 +74,7 @@ public object TinkPrimitiveProvider {
         // under the same alias, which replaces the existing key and makes every keyset encrypted with it
         // undecryptable. If it can't use the KeyStore, Tink also falls back to storing the new keyset in cleartext.
         // Creating the keyset up front means the builder below always finds it and only reads it.
-        KeysetCreator.createIfMissing(params)
+        keysetCreator.createIfMissing(params)
         val keysetConfig = params.keysetConfig
         return AndroidKeysetManagerSynchronizedBuilder(params.keyStoreSemaphore)
             .withKeyTemplate(keysetConfig.keyTemplate)
@@ -100,7 +104,10 @@ public object TinkPrimitiveProvider {
     internal fun clear() {
         keysetHandleCache.clear()
         appliedKeysetConfigs.clear()
+        keysetCreator = createDefaultKeysetCreator()
     }
+
+    private fun createDefaultKeysetCreator(): KeysetCreator = KeysetCreator(ioDispatcher = Dispatchers.IO)
 
     internal data class KeysetId(val prefsName: String, val alias: String)
 
